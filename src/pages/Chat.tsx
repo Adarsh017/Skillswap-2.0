@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { MessageCircle, Send, X } from 'lucide-react';
@@ -34,15 +34,18 @@ export default function Chat() {
   const [chatUser, setChatUser] = useState<ChatUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (user && userId) {
-      fetchChatUser();
-      fetchMessages();
-      subscribeToMessages();
-    }
+  const markMessagesAsRead = useCallback(async () => {
+    if (!user || !userId) return;
+
+    await supabase
+      .from('messages')
+      .update({ read: true })
+      .eq('to_user_id', user.id)
+      .eq('from_user_id', userId)
+      .eq('read', false);
   }, [user, userId]);
 
-  const fetchChatUser = async () => {
+  const fetchChatUser = useCallback(async () => {
     if (!userId) return;
 
     const { data, error } = await supabase
@@ -57,9 +60,9 @@ export default function Chat() {
     } else {
       setChatUser(data);
     }
-  };
+  }, [navigate, userId]);
 
-  const fetchMessages = async () => {
+  const fetchMessages = useCallback(async () => {
     if (!user || !userId) return;
 
     const { data, error } = await supabase
@@ -75,20 +78,9 @@ export default function Chat() {
       markMessagesAsRead();
     }
     setLoading(false);
-  };
+  }, [markMessagesAsRead, user, userId]);
 
-  const markMessagesAsRead = async () => {
-    if (!user || !userId) return;
-
-    await supabase
-      .from('messages')
-      .update({ read: true })
-      .eq('to_user_id', user.id)
-      .eq('from_user_id', userId)
-      .eq('read', false);
-  };
-
-  const subscribeToMessages = () => {
+  const subscribeToMessages = useCallback(() => {
     const channel = supabase
       .channel('messages-changes')
       .on(
@@ -116,7 +108,17 @@ export default function Chat() {
     return () => {
       supabase.removeChannel(channel);
     };
-  };
+  }, [markMessagesAsRead, user?.id, userId]);
+
+  useEffect(() => {
+    if (!user || !userId) return;
+    fetchChatUser();
+    fetchMessages();
+    const unsubscribe = subscribeToMessages();
+    return () => {
+      unsubscribe?.();
+    };
+  }, [user, userId, fetchChatUser, fetchMessages, subscribeToMessages]);
 
   const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault();

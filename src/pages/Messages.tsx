@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { MessageCircle, X } from 'lucide-react';
@@ -20,26 +20,20 @@ interface Conversation {
 
 export default function Messages() {
   const { user } = useAuth();
+  const userId = user?.id;
   const navigate = useNavigate();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (user) {
-      fetchConversations();
-      subscribeToMessages();
-    }
-  }, [user]);
-
-  const fetchConversations = async () => {
-    if (!user) return;
+  const fetchConversations = useCallback(async () => {
+    if (!userId) return;
 
     try {
       // Get all messages involving the user
       const { data: messages, error } = await supabase
         .from('messages')
         .select('*')
-        .or(`from_user_id.eq.${user.id},to_user_id.eq.${user.id}`)
+        .or(`from_user_id.eq.${userId},to_user_id.eq.${userId}`)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -48,7 +42,7 @@ export default function Messages() {
       const conversationMap = new Map<string, Conversation>();
 
       for (const msg of messages || []) {
-        const partnerId = msg.from_user_id === user.id ? msg.to_user_id : msg.from_user_id;
+        const partnerId = msg.from_user_id === userId ? msg.to_user_id : msg.from_user_id;
         
         if (!conversationMap.has(partnerId)) {
           // Fetch partner profile
@@ -63,7 +57,7 @@ export default function Messages() {
             .from('messages')
             .select('*', { count: 'exact', head: true })
             .eq('from_user_id', partnerId)
-            .eq('to_user_id', user.id)
+            .eq('to_user_id', userId)
             .eq('read', false);
 
           conversationMap.set(partnerId, {
@@ -83,9 +77,9 @@ export default function Messages() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [userId]);
 
-  const subscribeToMessages = () => {
+  const subscribeToMessages = useCallback(() => {
     const channel = supabase
       .channel('messages-list-changes')
       .on(
@@ -104,7 +98,16 @@ export default function Messages() {
     return () => {
       supabase.removeChannel(channel);
     };
-  };
+  }, [fetchConversations]);
+
+  useEffect(() => {
+    if (!userId) return;
+    fetchConversations();
+    const unsubscribe = subscribeToMessages();
+    return () => {
+      unsubscribe?.();
+    };
+  }, [userId, fetchConversations, subscribeToMessages]);
 
   const formatTime = (dateString: string) => {
     const date = new Date(dateString);

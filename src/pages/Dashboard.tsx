@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Calendar as CalendarIcon, Clock, User, X } from 'lucide-react';
@@ -30,19 +30,13 @@ interface ScheduledClass {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const userId = user?.id;
   const navigate = useNavigate();
   const [classes, setClasses] = useState<ScheduledClass[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (user) {
-      fetchClasses();
-      subscribeToClasses();
-    }
-  }, [user]);
-
-  const fetchClasses = async () => {
-    if (!user) return;
+  const fetchClasses = useCallback(async () => {
+    if (!userId) return;
 
     const { data, error } = await supabase
       .from('scheduled_classes')
@@ -51,7 +45,7 @@ export default function Dashboard() {
         teacher:profiles!scheduled_classes_teacher_id_fkey(name, email),
         student:profiles!scheduled_classes_student_id_fkey(name, email)
       `)
-      .or(`teacher_id.eq.${user.id},student_id.eq.${user.id}`)
+      .or(`teacher_id.eq.${userId},student_id.eq.${userId}`)
       .order('scheduled_at', { ascending: true });
 
     if (error) {
@@ -60,9 +54,9 @@ export default function Dashboard() {
       setClasses((data as ScheduledClass[]) || []);
     }
     setLoading(false);
-  };
+  }, [userId]);
 
-  const subscribeToClasses = () => {
+  const subscribeToClasses = useCallback(() => {
     const channel = supabase
       .channel('classes-changes')
       .on(
@@ -81,7 +75,16 @@ export default function Dashboard() {
     return () => {
       supabase.removeChannel(channel);
     };
-  };
+  }, [fetchClasses]);
+
+  useEffect(() => {
+    if (!userId) return;
+    fetchClasses();
+    const unsubscribe = subscribeToClasses();
+    return () => {
+      unsubscribe?.();
+    };
+  }, [userId, fetchClasses, subscribeToClasses]);
 
   const getStatusColor = (status: string) => {
     switch (status) {

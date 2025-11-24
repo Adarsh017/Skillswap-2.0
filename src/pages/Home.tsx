@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -37,11 +37,7 @@ export default function Home() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterRole, setFilterRole] = useState<'all' | 'teacher' | 'student'>('all');
 
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     try {
       const { data: profiles, error } = await supabase
         .from('profiles')
@@ -66,7 +62,11 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast, user?.id]);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [fetchUsers]);
 
   const handleSendRequest = async (toUserId: string) => {
     try {
@@ -95,10 +95,11 @@ export default function Home() {
         title: 'Request sent!',
         description: 'Your connection request has been sent.',
       });
-    } catch (error: any) {
+    } catch (error) {
+      const err = error as { message?: string };
       toast({
         title: 'Error sending request',
-        description: error.message,
+        description: err.message ?? 'Unknown error',
         variant: 'destructive',
       });
     }
@@ -200,9 +201,9 @@ export default function Home() {
                     <p className="text-sm text-muted-foreground">{profile.email}</p>
                   </div>
                   <div className="flex gap-1">
-                    {profile.user_roles?.map((r: any, i) => (
-                      <Badge key={i} variant="secondary">
-                        {r.role}
+                    {profile.user_roles?.map((roleInfo, index) => (
+                      <Badge key={`${roleInfo.role}-${index}`} variant="secondary">
+                        {roleInfo.role}
                       </Badge>
                     ))}
                   </div>

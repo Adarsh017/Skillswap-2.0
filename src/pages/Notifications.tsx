@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Bell, Check, X } from 'lucide-react';
@@ -19,24 +19,18 @@ interface Notification {
 
 export default function Notifications() {
   const { user } = useAuth();
+  const userId = user?.id;
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (user) {
-      fetchNotifications();
-      subscribeToNotifications();
-    }
-  }, [user]);
-
-  const fetchNotifications = async () => {
-    if (!user) return;
+  const fetchNotifications = useCallback(async () => {
+    if (!userId) return;
 
     const { data, error } = await supabase
       .from('notifications')
       .select('*')
-      .eq('user_id', user.id)
+      .eq('user_id', userId)
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -45,9 +39,9 @@ export default function Notifications() {
       setNotifications(data || []);
     }
     setLoading(false);
-  };
+  }, [userId]);
 
-  const subscribeToNotifications = () => {
+  const subscribeToNotifications = useCallback(() => {
     const channel = supabase
       .channel('notifications-changes')
       .on(
@@ -56,7 +50,7 @@ export default function Notifications() {
           event: 'INSERT',
           schema: 'public',
           table: 'notifications',
-          filter: `user_id=eq.${user?.id}`
+          filter: `user_id=eq.${userId}`
         },
         (payload) => {
           setNotifications((prev) => [payload.new as Notification, ...prev]);
@@ -68,7 +62,16 @@ export default function Notifications() {
     return () => {
       supabase.removeChannel(channel);
     };
-  };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    fetchNotifications();
+    const unsubscribe = subscribeToNotifications();
+    return () => {
+      unsubscribe?.();
+    };
+  }, [userId, fetchNotifications, subscribeToNotifications]);
 
   const markAsRead = async (id: string) => {
     const { error } = await supabase
@@ -89,7 +92,7 @@ export default function Notifications() {
     const { error } = await supabase
       .from('notifications')
       .update({ read: true })
-      .eq('user_id', user?.id)
+      .eq('user_id', userId)
       .eq('read', false);
 
     if (error) {
